@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shadowing Trainer</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Shadowing MVP</p>
+          <h1>英语影子跟读训练</h1>
+        </div>
+        <div class="status-pill" id="micStatus">麦克风待授权</div>
+      </header>
+
+      <section class="workspace">
+        <aside class="transcript-panel" aria-label="原文与训练片段">
+          <div class="panel-header">
+            <h2>原文</h2>
+            <button class="ghost-button" id="resetTextBtn" type="button">恢复示例</button>
+          </div>
+          <textarea id="scriptInput" spellcheck="false"></textarea>
+          <div class="chunk-list" id="chunkList"></div>
+        </aside>
+
+        <section class="control-panel" aria-label="播放和录音控制">
+          <div class="mode-group" role="radiogroup" aria-label="训练模式">
+            <label>
+              <input type="radio" name="mode" value="sync" checked />
+              <span>同步</span>
+            </label>
+            <label>
+              <input type="radio" name="mode" value="delay" />
+              <span>延迟</span>
+            </label>
+            <label>
+              <input type="radio" name="mode" value="chunk" />
+              <span>Chunk</span>
+            </label>
+          </div>
+
+          <div class="settings-grid">
+            <label>
+              速度
+              <select id="speedSelect">
+                <option value="0.7">0.7x</option>
+                <option value="1" selected>1.0x</option>
+                <option value="1.2">1.2x</option>
+              </select>
+            </label>
+            <label>
+              延迟提示
+              <select id="delaySelect">
+                <option value="0.3">0.3s</option>
+                <option value="0.6" selected>0.6s</option>
+                <option value="1">1.0s</option>
+                <option value="1.5">1.5s</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="audio-source">
+            <label class="file-picker">
+              <input id="audioFileInput" type="file" accept="audio/*" />
+              导入音频
+            </label>
+            <button id="builtinAudioBtn" type="button">内置语音</button>
+          </div>
+
+          <div class="transport">
+            <button class="primary-button" id="startBtn" type="button">开始跟读</button>
+            <button id="stopBtn" type="button" disabled>停止</button>
+          </div>
+
+          <div class="meters" aria-label="训练反馈">
+            <div>
+              <span>正确率</span>
+              <strong id="accuracyMetric">--</strong>
+            </div>
+            <div>
+              <span>Flow</span>
+              <strong id="flowMetric">--</strong>
+            </div>
+            <div>
+              <span>平均延迟</span>
+              <strong id="delayMetric">--</strong>
+            </div>
+          </div>
+
+          <div class="timeline" id="timeline">
+            <div class="playhead" id="playhead"></div>
+          </div>
+        </section>
+
+        <section class="wave-panel" aria-label="波形对比">
+          <div class="panel-header">
+            <h2>波形对比</h2>
+            <span id="audioSourceLabel">内置语音</span>
+          </div>
+          <canvas id="referenceWave" width="720" height="180"></canvas>
+          <canvas id="userWave" width="720" height="180"></canvas>
+          <div class="legend">
+            <span><i class="ref"></i>原音</span>
+            <span><i class="user"></i>用户</span>
+            <span><i class="mark"></i>停顿 / 错位</span>
+          </div>
+          <div class="feedback-list" id="feedbackList"></div>
+        </section>
+      </section>
+
+      <section class="history-panel">
+        <div class="panel-header">
+          <h2>学习记录</h2>
+          <button class="ghost-button" id="clearHistoryBtn" type="button">清空记录</button>
+        </div>
+        <div id="historyList" class="history-list"></div>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
