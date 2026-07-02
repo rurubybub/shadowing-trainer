@@ -214,6 +214,43 @@ function drawWaveform(canvas, buffer, color, markers = []) {
   });
 }
 
+function pickRecorderOptions() {
+  if (!window.MediaRecorder) {
+    throw new Error("这个浏览器不支持 MediaRecorder 录音 API，请换 Safari / Chrome / Edge 的最新版本。");
+  }
+
+  const candidates = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/mp4",
+    "audio/aac"
+  ];
+  const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported?.(type));
+  return mimeType ? { mimeType } : {};
+}
+
+function explainStartError(error) {
+  if (!window.isSecureContext) {
+    return "当前页面不是安全 HTTPS 环境，手机浏览器会禁止麦克风。请使用 GitHub Pages 的 https 链接打开。";
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return "这个浏览器不支持网页麦克风录音。请用手机 Safari、Chrome 或 Edge 打开。";
+  }
+  if (!window.MediaRecorder) {
+    return "这个浏览器可以授权麦克风，但不支持网页录音编码。请升级浏览器或换 Safari / Chrome / Edge。";
+  }
+  if (error?.name === "NotAllowedError") {
+    return "麦克风权限被拒绝。请在浏览器地址栏的网站设置里把麦克风改为允许。";
+  }
+  if (error?.name === "NotFoundError") {
+    return "没有检测到可用麦克风。请检查系统麦克风权限。";
+  }
+  if (error?.name === "NotReadableError") {
+    return "麦克风被其他应用占用，关闭正在录音/通话的应用后再试。";
+  }
+  return `无法开始录音：${error?.message || error?.name || "未知错误"}`;
+}
+
 async function startTraining() {
   const context = getAudioContext();
   await context.resume();
@@ -225,18 +262,33 @@ async function startTraining() {
   state.activeChunk = 0;
   state.isTraining = true;
   renderChunks();
-  clearFeedback("录音中：跟着原音保持节奏即可。");
+  clearFeedback("正在请求麦克风权限。");
 
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  state.mediaStream = stream;
-  state.recordingChunks = [];
-  state.mediaRecorder = new MediaRecorder(stream);
-  state.mediaRecorder.ondataavailable = (event) => {
-    if (event.data.size) state.recordingChunks.push(event.data);
-  };
-  state.mediaRecorder.onstop = finishRecording;
-  state.mediaRecorder.start();
-  els.micStatus.textContent = "正在录音";
+  let stream;
+  try {
+    const recorderOptions = pickRecorderOptions();
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false
+      }
+    });
+    state.mediaStream = stream;
+    state.recordingChunks = [];
+    state.mediaRecorder = new MediaRecorder(stream, recorderOptions);
+    state.mediaRecorder.ondataavailable = (event) => {
+      if (event.data.size) state.recordingChunks.push(event.data);
+    };
+    state.mediaRecorder.onstop = finishRecording;
+    state.mediaRecorder.start(250);
+    els.micStatus.textContent = "正在录音";
+    clearFeedback("录音中：跟着原音保持节奏即可。");
+  } catch (error) {
+    state.isTraining = false;
+    stream?.getTracks().forEach((track) => track.stop());
+    throw new Error(explainStartError(error));
+  }
 
   playReference();
   els.startBtn.disabled = true;
@@ -296,6 +348,11 @@ function playSpeechReference() {
 
   const speakNext = () => {
     if (!state.isTraining || !state.utteranceQueue.length) return;
+    if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+      playToneReference();
+      clearFeedback("当前手机浏览器不能播放内置英文语音，已改用节奏音兜底。建议导入真实英文音频练习。", "warning");
+      return;
+    }
     const text = state.utteranceQueue.shift();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "en-US";
@@ -311,6 +368,16 @@ function playSpeechReference() {
   };
 
   speakNext();
+}
+
+function playToneReference() {
+  const context = getAudioContext();
+  const source = context.createBufferSource();
+  source.buffer = state.referenceBuffer;
+  source.playbackRate.value = state.speed;
+  source.connect(context.destination);
+  state.sourceNode = source;
+  source.start();
 }
 
 function stopReference() {
@@ -351,6 +418,11 @@ function stopTraining() {
 async function finishRecording() {
   const context = getAudioContext();
   const blob = new Blob(state.recordingChunks, { type: state.mediaRecorder.mimeType || "audio/webm" });
+  if (!blob.size) {
+    els.micStatus.textContent = "录音为空";
+    clearFeedback("浏览器没有返回录音数据。请刷新页面后重试，或换 Safari / Chrome / Edge。", "bad");
+    return;
+  }
   const arrayBuffer = await blob.arrayBuffer();
   try {
     state.userBuffer = await context.decodeAudioData(arrayBuffer);
@@ -560,12 +632,39 @@ function modeLabel(mode) {
 }
 
 function speakBuiltinVoice() {
+  if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+    playToneReference();
+    clearFeedback("当前浏览器不支持内置英文语音，已播放节奏音兜底。建议导入真实英文音频。", "warning");
+    return;
+  }
+
   window.speechSynthesis.cancel();
+  let started = false;
   const utterance = new SpeechSynthesisUtterance(els.scriptInput.value);
   utterance.lang = "en-US";
   utterance.rate = Number(els.speedSelect.value);
+  utterance.onstart = () => {
+    started = true;
+    els.micStatus.textContent = "正在播放内置语音";
+  };
+  utterance.onerror = () => {
+    playToneReference();
+    clearFeedback("内置英文语音播放失败，已播放节奏音兜底。建议导入真实英文音频。", "warning");
+  };
+  utterance.onend = () => {
+    if (els.micStatus.textContent === "正在播放内置语音") {
+      els.micStatus.textContent = "麦克风待授权";
+    }
+  };
   state.speech = utterance;
   window.speechSynthesis.speak(utterance);
+
+  window.setTimeout(() => {
+    if (!started && !window.speechSynthesis.speaking) {
+      playToneReference();
+      clearFeedback("手机浏览器没有启动内置英文语音，已播放节奏音兜底。建议导入真实英文音频。", "warning");
+    }
+  }, 900);
 }
 
 function bindEvents() {
@@ -608,7 +707,7 @@ function bindEvents() {
   els.startBtn.addEventListener("click", () => {
     startTraining().catch((error) => {
       els.micStatus.textContent = "麦克风不可用";
-      clearFeedback(`无法开始录音：${error.message}`, "bad");
+      clearFeedback(error.message, "bad");
       els.startBtn.disabled = false;
       els.stopBtn.disabled = true;
     });
